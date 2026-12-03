@@ -4,6 +4,21 @@ const items = []; // {name, front:File, back:File|null, fName, bName}
 $('#base').value = localStorage.getItem('base') || location.origin;
 $('#base').oninput = () => { localStorage.setItem('base', $('#base').value); render(); };
 
+// --- Persistence (IndexedDB keeps items + image files across refresh) ---
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('idqr', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'fName' });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const tx = async (mode, fn) => { const db = await dbp; return new Promise((res, rej) => {
+  const t = db.transaction('items', mode), s = t.objectStore('items'), q = fn(s);
+  t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+const dbPut = (it) => tx('readwrite', (s) => s.put({ ...it, ts: it.ts || Date.now() })).catch(console.error);
+const dbDel = (it) => tx('readwrite', (s) => s.delete(it.fName)).catch(console.error);
+tx('readonly', (s) => s.getAll()).then((all) => {
+  (all || []).sort((a, b) => a.ts - b.ts).forEach((x) => items.push(x));
+  render();
+}).catch(console.error);
 const stem = (n) => n.replace(/\.[^.]+$/, '');
 const ext = (n) => (n.match(/\.[^.]+$/) || ['.jpg'])[0].toLowerCase();
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'id';
@@ -36,6 +51,7 @@ $('#add').onclick = () => {
     fName: id + '-front' + ext(sel.F.name),
     bName: sel.B ? id + '-back' + ext(sel.B.name) : null,
   });
+  dbPut(items[items.length - 1]);
   sel.F = sel.B = null;
   ['F', 'B'].forEach((k) => {
     $('#file' + k).value = ''; $('#prev' + k).hidden = true;
@@ -111,7 +127,7 @@ function render() {
     const open = document.createElement('a'); open.href = '#'; open.textContent = 'Preview 3D'; open.className = 'alt';
     open.onclick = (e) => { e.preventDefault(); window.open(previewUrl(it), '_blank'); };
     const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.className = 'alt';
-    rm.onclick = () => { items.splice(i, 1); render(); };
+    rm.onclick = () => { dbDel(items[i]); items.splice(i, 1); render(); };
     btns.append(dimg, dl, copy, open, rm);
     card.append(btns);
     box.append(card);
