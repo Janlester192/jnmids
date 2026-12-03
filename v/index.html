@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="robots" content="noindex,nofollow">
   <title>3D ID Viewer</title>
   <link rel="stylesheet" href="../style.css">
   <script type="importmap">
@@ -12,7 +13,7 @@
 </head>
 
 <body class="viewer">
-  <img class="logo2" src="../LOGO2.png" alt="Logo"><a class="back" href="../">&larr; Back</a><div id="stage"></div>
+  <img class="logo2" src="../LOGO2.png" alt="Logo"><div id="stage"></div>
   <div id="msg">Loading…</div>
   <div class="hud">
     Drag to rotate · pinch/scroll to zoom<br><br>
@@ -26,16 +27,22 @@
     const q = new URLSearchParams(location.search);
     const h = new URLSearchParams(location.hash.replace(/^#\/?\??/, ''));
     const fromB64 = (s) => 'data:image/jpeg;base64,' + s.replace(/-/g, '+').replace(/_/g, '/');
-    const front = q.get('f') || (h.get('f') && fromB64(h.get('f')));
-    const back = q.get('b') || (h.get('b') && fromB64(h.get('b')));
+    let front = q.get('f') || (h.get('f') && fromB64(h.get('f')));
+    let back = q.get('b') || (h.get('b') && fromB64(h.get('b')));
+    const qid = q.get('id');
+    if (qid) {
+      try {
+        const r = await fetch('/api/ids?id=' + encodeURIComponent(qid));
+        if (r.ok) { const d = await r.json(); front = d.front; back = d.back; }
+      } catch (e) { }
+    }
     const msg = document.getElementById('msg');
     if (!front) {
-      msg.innerHTML = 'No ID image in this link.<br><small style="word-break:break-all;display:block;padding:0 16px;margin-top:8px">Received: ' +
-        (location.href.length > 200 ? location.href.slice(0, 200) + '…' : location.href).replace(/</g, '&lt;') + '</small>';
+      msg.textContent = 'This ID was not found.';
       throw 0;
     }
 
-    const loader = new THREE.TextureLoader();
+    const loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
     const load = (u) => new Promise((ok, no) => loader.load(u, ok, undefined, no));
 
     try {

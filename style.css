@@ -69,4 +69,6 @@ body.viewer{overflow:hidden;background-color:#e4e4e4;background-image:linear-gra
 canvas.checker{background:repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px !important}
 .presets{display:flex;gap:8px;margin-bottom:14px}
 .modal .preset{border:1px solid #bbb;width:44px;height:36px;font-weight:700}
-.mbtns{display:flex;gap:8px;flex-wrap:wrap}
+.mbtns{display:flex;gap:8px;flex-wrap:wrap}.status{text-align:center;margin-top:14px;color:#555;font-size:.9rem;min-height:1em}
+.status.bad{color:#b00020}
+.pwin{width:100%;padding:10px;border:1px solid #cfcfcf;border-radius:8px;margin-bottom:12px}

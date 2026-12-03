@@ -1,29 +1,97 @@
+import { upload } from 'https://esm.sh/@vercel/blob@1/client';
+
 const $ = (s) => document.querySelector(s);
-const items = []; // {name, front:File, back:File|null, fName, bName}
+let items = []; // {id, name, front:url, back:url|null, qr:{fg,bg,transparent}, ts}
+let pw = localStorage.getItem('adminPw') || '';
 
 $('#base').value = localStorage.getItem('base') || location.origin;
 $('#base').oninput = () => { localStorage.setItem('base', $('#base').value); render(); };
 
-// --- Persistence (IndexedDB keeps items + image files across refresh) ---
-const dbp = new Promise((res, rej) => {
-  const r = indexedDB.open('idqr', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'fName' });
-  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-});
-const tx = async (mode, fn) => { const db = await dbp; return new Promise((res, rej) => {
-  const t = db.transaction('items', mode), s = t.objectStore('items'), q = fn(s);
-  t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
-const dbPut = (it) => tx('readwrite', (s) => s.put({ ...it, ts: it.ts || Date.now() })).catch(console.error);
-const dbDel = (it) => tx('readwrite', (s) => s.delete(it.fName)).catch(console.error);
-tx('readonly', (s) => s.getAll()).then((all) => {
-  (all || []).sort((a, b) => a.ts - b.ts).forEach((x) => items.push(x));
-  render();
-}).catch(console.error);
 const stem = (n) => n.replace(/\.[^.]+$/, '');
-const ext = (n) => (n.match(/\.[^.]+$/) || ['.jpg'])[0].toLowerCase();
+const ext = (n) => (n.match(/\.[^.]+$/) || ['.jpg'])[0].toLowerCase().replace(/[^.a-z0-9]/g, '');
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'id';
-const rand = () => Math.random().toString(36).slice(2, 6);
+const rand = (n = 6) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, '0');
+const newId = () => (rand(8) + rand(8)).slice(0, 12);
 
+/* ---------- server API ---------- */
+async function api(method, path = '', body) {
+  const r = await fetch('/api/ids' + path, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-admin-password': pw },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await r.json(); } catch {}
+  if (r.status === 401) { const e = new Error('Unauthorized'); e.code = 401; throw e; }
+  if (!r.ok) throw new Error((data && data.error) || 'Request failed (' + r.status + ')');
+  return data;
+}
+
+async function uploadImage(id, file) {
+  const name = `ids/${id}/${rand(8)}${ext(file.name)}`;
+  const blob = await upload(name, file, {
+    access: 'public',
+    handleUploadUrl: '/api/upload',
+    clientPayload: pw,
+    contentType: file.type,
+  });
+  return blob.url;
+}
+
+function status(msg, bad) {
+  const s = $('#status');
+  s.textContent = msg || '';
+  s.className = 'status' + (bad ? ' bad' : '');
+}
+
+/* ---------- modal helper ---------- */
+function modal(title, opts = {}) {
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  const box = document.createElement('div'); box.className = 'modal';
+  const h = document.createElement('h2'); h.textContent = title;
+  const close = () => ov.remove();
+  box.append(h);
+  if (!opts.locked) {
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '\u00d7'; x.onclick = close;
+    ov.onmousedown = (e) => { if (e.target === ov) close(); };
+    box.append(x);
+  }
+  ov.append(box); document.body.append(ov);
+  return { box, close };
+}
+
+/* ---------- login ---------- */
+function login(msg) {
+  return new Promise((resolve) => {
+    const { box, close } = modal('Admin login', { locked: true });
+    const p = document.createElement('p'); p.className = 'help'; p.textContent = msg || 'Enter the admin password to manage IDs.';
+    const inp = document.createElement('input'); inp.type = 'password'; inp.className = 'pwin'; inp.placeholder = 'Password'; inp.autofocus = true;
+    const btn = document.createElement('button'); btn.className = 'primary'; btn.textContent = 'Log in';
+    const go = () => { if (!inp.value) return; pw = inp.value; localStorage.setItem('adminPw', pw); close(); resolve(); };
+    btn.onclick = go; inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    box.append(p, inp, btn);
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+
+async function load() {
+  while (true) {
+    if (!pw) await login();
+    try {
+      status('Loading IDs\u2026');
+      items = await api('GET');
+      status('');
+      render();
+      return;
+    } catch (e) {
+      if (e.code === 401) { pw = ''; localStorage.removeItem('adminPw'); await login('Wrong password. Try again.'); continue; }
+      status(e.message, true);
+      return;
+    }
+  }
+}
+
+/* ---------- add form ---------- */
 const sel = { F: null, B: null };
 function setupSlot(k) {
   const drop = $('#drop' + k), input = $('#file' + k);
@@ -42,35 +110,38 @@ function setupSlot(k) {
 }
 setupSlot('F'); setupSlot('B');
 
-$('#add').onclick = () => {
+$('#add').onclick = async () => {
   if (!sel.F) return;
+  const btn = $('#add'); btn.disabled = true;
   const name = $('#idName').value.trim() || stem(sel.F.name);
-  const id = slug(name) + '-' + rand();
-  items.push({
-    name, front: sel.F, back: sel.B,
-    fName: id + '-front' + ext(sel.F.name),
-    bName: sel.B ? id + '-back' + ext(sel.B.name) : null,
-  });
-  dbPut(items[items.length - 1]);
-  sel.F = sel.B = null;
-  ['F', 'B'].forEach((k) => {
-    $('#file' + k).value = ''; $('#prev' + k).hidden = true;
-    $('#txt' + k).textContent = k === 'F' ? 'Click or drop front image' : 'Click or drop back image';
-  });
-  $('#idName').value = ''; $('#add').disabled = true;
-  render();
+  const id = newId();
+  try {
+    status('Uploading images\u2026');
+    const front = await uploadImage(id, sel.F);
+    const back = sel.B ? await uploadImage(id, sel.B) : null;
+    const meta = await api('POST', '', { id, name, front, back, qr: { fg: '#000000', bg: '#ffffff', transparent: false } });
+    items.push(meta);
+    sel.F = sel.B = null;
+    ['F', 'B'].forEach((k) => {
+      $('#file' + k).value = ''; $('#prev' + k).hidden = true;
+      $('#txt' + k).textContent = k === 'F' ? 'Click or drop front image' : 'Click or drop back image';
+    });
+    $('#idName').value = '';
+    status('');
+    render();
+  } catch (e) {
+    if (e.code === 401 || /Unauthorized/i.test(e.message)) { pw = ''; localStorage.removeItem('adminPw'); await login('Wrong password. Try again.'); }
+    status('Upload failed: ' + e.message, true);
+    btn.disabled = false;
+    return;
+  }
+  btn.disabled = true;
 };
 
+/* ---------- QR ---------- */
 function viewUrl(it) {
   const base = $('#base').value.trim().replace(/\/+$/, '');
-  const p = (n) => encodeURIComponent('/ids/' + n);
-  return `${base}/v/?f=${p(it.fName)}${it.bName ? '&b=' + p(it.bName) : ''}`;
-}
-
-// Local preview: uses the files you just picked (works before deploying)
-function previewUrl(it) {
-  const u = (f) => encodeURIComponent(URL.createObjectURL(f));
-  return `${location.origin}/v/?f=${u(it.front)}${it.back ? '&b=' + u(it.back) : ''}`;
+  return `${base}/v/?id=${it.id}`;
 }
 
 function qrCanvas(text, o) {
@@ -90,15 +161,27 @@ function qrCanvas(text, o) {
   return c;
 }
 
-function modal(title) {
-  const ov = document.createElement('div'); ov.className = 'overlay';
-  const box = document.createElement('div'); box.className = 'modal';
-  const h = document.createElement('h2'); h.textContent = title;
-  const x = document.createElement('button'); x.className = 'x'; x.textContent = '\u00d7';
-  const close = () => ov.remove();
-  x.onclick = close; ov.onmousedown = (e) => { if (e.target === ov) close(); };
-  box.append(x, h); ov.append(box); document.body.append(ov);
-  return { box, close };
+async function save(it) {
+  const meta = await api('POST', '', { id: it.id, name: it.name, front: it.front, back: it.back, qr: it.qr });
+  Object.assign(it, meta);
+}
+
+async function changeImage(it, side, onDone) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f || !f.type.startsWith('image/')) return;
+    try {
+      status('Uploading image\u2026');
+      const url = await uploadImage(it.id, f);
+      if (side === 'F') it.front = url; else it.back = url;
+      await save(it);
+      status('');
+    } catch (e) { status('Upload failed: ' + e.message, true); }
+    render(); if (onDone) onDone();
+  };
+  inp.click();
 }
 
 function editModal(it) {
@@ -108,15 +191,15 @@ function editModal(it) {
     body.innerHTML = '';
     const lab = document.createElement('label'); lab.textContent = 'ID name';
     const nm = document.createElement('input'); nm.type = 'text'; nm.value = it.name;
-    nm.onchange = () => { if (nm.value.trim()) { it.name = nm.value.trim(); dbPut(it); render(); } };
+    nm.onchange = async () => { if (nm.value.trim()) { it.name = nm.value.trim(); try { await save(it); } catch (e) { status(e.message, true); } render(); } };
     lab.append(nm); body.append(lab);
     const row = document.createElement('div'); row.className = 'editrow';
-    [['F', 'Front', it.front], ['B', 'Back', it.back]].forEach(([side, label, file]) => {
+    [['F', 'Front', it.front], ['B', 'Back', it.back]].forEach(([side, label, src]) => {
       const col = document.createElement('div'); col.className = 'editcol';
       const b = document.createElement('b'); b.textContent = label; col.append(b);
-      if (file) { const im = new Image(); im.src = URL.createObjectURL(file); col.append(im); }
+      if (src) { const im = new Image(); im.src = src; col.append(im); }
       else { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'No image'; col.append(e); }
-      const btn = document.createElement('button'); btn.textContent = file ? 'Change ' + label.toLowerCase() : 'Add ' + label.toLowerCase();
+      const btn = document.createElement('button'); btn.textContent = src ? 'Change ' + label.toLowerCase() : 'Add ' + label.toLowerCase();
       btn.onclick = () => changeImage(it, side, draw);
       col.append(btn); row.append(col);
     });
@@ -137,7 +220,7 @@ function qrModal(it, url) {
     i.oninput = () => { it.qr[key] = i.value; if (key === 'bg') { tr.checked = false; it.qr.transparent = false; } redraw(); };
     l.append(i); return [l, i];
   };
-  const [lf] = mkColor('QR color', 'fg');
+  const [lf, fgInput] = mkColor('QR color', 'fg');
   const [lb, bgInput] = mkColor('Background', 'bg');
   const tl = document.createElement('label'); tl.className = 'inline';
   const tr = document.createElement('input'); tr.type = 'checkbox'; tr.checked = it.qr.transparent;
@@ -146,56 +229,36 @@ function qrModal(it, url) {
   const presets = document.createElement('div'); presets.className = 'presets';
   [['#000000', '#ffffff'], ['#ffffff', '#000000'], ['#111111', '#d9d9d9'], ['#444444', '#ffffff']].forEach(([f, b]) => {
     const p = document.createElement('button'); p.className = 'preset'; p.style.cssText = `background:${b};color:${f}`; p.textContent = 'QR';
-    p.onclick = () => { it.qr.fg = f; it.qr.bg = b; it.qr.transparent = false; tr.checked = false; lf.querySelector('input').value = f; bgInput.value = b; redraw(); };
+    p.onclick = () => { it.qr.fg = f; it.qr.bg = b; it.qr.transparent = false; tr.checked = false; fgInput.value = f; bgInput.value = b; redraw(); };
     presets.append(p);
   });
   const redraw = () => { prev.innerHTML = ''; prev.append(qrCanvas(url, it.qr)); };
   redraw();
+  const persist = async () => { try { await save(it); } catch (e) { status(e.message, true); } render(); };
   const dl = document.createElement('button'); dl.className = 'primary'; dl.textContent = 'Download QR (PNG)';
   dl.onclick = () => {
     const a = document.createElement('a');
     a.href = qrCanvas(url, it.qr).toDataURL('image/png'); a.download = slug(it.name) + '-qr.png'; a.click();
-    dbPut(it); render();
+    persist();
   };
-  const save = document.createElement('button'); save.textContent = 'Save & close'; save.className = 'alt2';
-  save.onclick = () => { dbPut(it); render(); close(); };
-  const bt = document.createElement('div'); bt.className = 'mbtns'; bt.append(dl, save);
+  const sv = document.createElement('button'); sv.textContent = 'Save & close'; sv.className = 'alt2';
+  sv.onclick = async () => { await persist(); close(); };
+  const bt = document.createElement('div'); bt.className = 'mbtns'; bt.append(dl, sv);
   box.append(prev, lf, lb, tl, presets, bt);
 }
 
-function saveFile(file, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-
-function changeImage(it, side, onDone) {
-  const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'image/*';
-  inp.onchange = async () => {
-    const f = inp.files[0];
-    if (!f || !f.type.startsWith('image/')) return;
-    const id = it.fName.replace(/-front\.[^.]+$/, '');
-    await dbDel(it);
-    if (side === 'F') { it.front = f; it.fName = id + '-front' + ext(f.name); }
-    else { it.back = f; it.bName = id + '-back' + ext(f.name); }
-    await dbPut(it);
-    render(); if (onDone) onDone();
-  };
-  inp.click();
-}
-
+/* ---------- list ---------- */
 function render() {
   const box = $('#results');
   box.innerHTML = '';
-  items.forEach((it, i) => {
+  items.forEach((it) => {
     const url = viewUrl(it);
     const card = document.createElement('div');
     card.className = 'card';
     const h = document.createElement('h3'); h.textContent = it.name; card.append(h);
 
     const th = document.createElement('div'); th.className = 'thumbs';
-    [it.front, it.back].filter(Boolean).forEach((f) => { const im = new Image(); im.src = URL.createObjectURL(f); th.append(im); });
+    [it.front, it.back].filter(Boolean).forEach((u) => { const im = new Image(); im.src = u; th.append(im); });
     card.append(th);
 
     const canvas = qrCanvas(url, it.qr); card.append(canvas);
@@ -203,26 +266,24 @@ function render() {
     const inp = document.createElement('input'); inp.className = 'link'; inp.readOnly = true; inp.value = url;
     inp.onfocus = () => inp.select(); card.append(inp);
 
-    const files = document.createElement('div'); files.className = 'warn';
-    files.innerHTML = 'Save the image' + (it.back ? 's' : '') + ' into <code>ids/</code> as:<br>' +
-      [it.fName, it.bName].filter(Boolean).join('<br>');
-    card.append(files);
-
     const btns = document.createElement('div'); btns.className = 'btns';
-    const dimg = document.createElement('button'); dimg.textContent = 'Download image' + (it.back ? 's' : '');
-    dimg.onclick = () => { saveFile(it.front, it.fName); if (it.back) setTimeout(() => saveFile(it.back, it.bName), 300); };
     const dl = document.createElement('button'); dl.textContent = 'Download QR';
     dl.onclick = () => qrModal(it, url);
     const copy = document.createElement('button'); copy.textContent = 'Copy link'; copy.className = 'alt';
     copy.onclick = () => navigator.clipboard.writeText(url).then(() => (copy.textContent = 'Copied!'));
-    const open = document.createElement('a'); open.href = '#'; open.textContent = 'Preview 3D'; open.className = 'alt';
-    open.onclick = (e) => { e.preventDefault(); window.open(previewUrl(it), '_blank'); };
-    const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.className = 'alt';
-    rm.onclick = () => { dbDel(items[i]); items.splice(i, 1); render(); };
+    const open = document.createElement('a'); open.href = url; open.target = '_blank'; open.textContent = 'Preview 3D'; open.className = 'alt';
     const ed = document.createElement('button'); ed.textContent = 'Edit'; ed.className = 'alt';
     ed.onclick = () => editModal(it);
-    btns.append(dimg, dl, copy, open, ed, rm);
+    const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.className = 'alt';
+    rm.onclick = async () => {
+      if (!confirm('Remove "' + it.name + '"? Its QR link will stop working.')) return;
+      try { await api('DELETE', '?id=' + it.id); items = items.filter((x) => x.id !== it.id); render(); }
+      catch (e) { status(e.message, true); }
+    };
+    btns.append(dl, copy, open, ed, rm);
     card.append(btns);
     box.append(card);
   });
 }
+
+load();
