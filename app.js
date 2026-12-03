@@ -94,6 +94,22 @@ function saveFile(file, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+function changeImage(it, side) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f || !f.type.startsWith('image/')) return;
+    const id = it.fName.replace(/-front\.[^.]+$/, '');
+    await dbDel(it);
+    if (side === 'F') { it.front = f; it.fName = id + '-front' + ext(f.name); }
+    else { it.back = f; it.bName = id + '-back' + ext(f.name); }
+    await dbPut(it);
+    render();
+  };
+  inp.click();
+}
+
 function render() {
   const box = $('#results');
   box.innerHTML = '';
@@ -128,7 +144,13 @@ function render() {
     open.onclick = (e) => { e.preventDefault(); window.open(previewUrl(it), '_blank'); };
     const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.className = 'alt';
     rm.onclick = () => { dbDel(items[i]); items.splice(i, 1); render(); };
-    btns.append(dimg, dl, copy, open, rm);
+    const chF = document.createElement('button'); chF.textContent = 'Change front'; chF.className = 'alt';
+    chF.onclick = () => changeImage(it, 'F');
+    const chB = document.createElement('button'); chB.textContent = it.back ? 'Change back' : 'Add back'; chB.className = 'alt';
+    chB.onclick = () => changeImage(it, 'B');
+    const rn = document.createElement('button'); rn.textContent = 'Rename'; rn.className = 'alt';
+    rn.onclick = () => { const n = prompt('ID name', it.name); if (n && n.trim()) { it.name = n.trim(); dbPut(it); render(); } };
+    btns.append(dimg, dl, copy, open, chF, chB, rn, rm);
     card.append(btns);
     box.append(card);
   });
