@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ID 3D QR Generator</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+<main class="wrap">
+  <h1>ID → 3D QR Generator</h1>
+  <p class="sub">Upload ID images. Each one gets a link + QR code that opens a rotatable 3D card.</p>
+
+  <section class="panel">
+    <p class="help"><b>How it works:</b> 1) Add front/back → Generate QR. 2) Click <i>Download images</i> and put the files in the project's <code>ids/</code> folder. 3) Deploy to Vercel. The QR opens the full-quality image in 3D.</p>
+
+    <div class="slots">
+      <label class="drop slot" id="dropF">
+        <input type="file" id="fileF" accept="image/*" hidden>
+        <b>Front</b>
+        <img id="prevF" class="prev" hidden>
+        <span id="txtF">Click or drop front image</span>
+      </label>
+      <label class="drop slot" id="dropB">
+        <input type="file" id="fileB" accept="image/*" hidden>
+        <b>Back <small>(optional)</small></b>
+        <img id="prevB" class="prev" hidden>
+        <span id="txtB">Click or drop back image</span>
+      </label>
+    </div>
+    <div class="row">
+      <label>ID name (optional)
+        <input id="idName" type="text" placeholder="e.g. Juan Dela Cruz">
+      </label>
+    </div>
+    <div class="row"><button id="add" class="primary" disabled>Generate QR</button></div>
+
+    <div class="row">
+      <label>Your site URL (the QR points here)
+        <input id="base" type="text" placeholder="https://your-app.vercel.app">
+      </label>
+    </div>
+  </section>
+
+  <section id="results" class="grid"></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

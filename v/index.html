@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>3D ID Viewer</title>
+  <link rel="stylesheet" href="../style.css">
+  <script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+
+<body class="viewer">
+  <div id="stage"></div>
+  <div id="msg">Loading…</div>
+  <div class="hud">
+    Drag to rotate · pinch/scroll to zoom<br><br>
+    <button id="flip">Flip</button><button id="spin">Auto-rotate: off</button>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // accept params in either ?query or #hash, and tolerate "#/?f=..." style
+    const q = new URLSearchParams(location.search);
+    const h = new URLSearchParams(location.hash.replace(/^#\/?\??/, ''));
+    const fromB64 = (s) => 'data:image/jpeg;base64,' + s.replace(/-/g, '+').replace(/_/g, '/');
+    const front = q.get('f') || (h.get('f') && fromB64(h.get('f')));
+    const back = q.get('b') || (h.get('b') && fromB64(h.get('b')));
+    const msg = document.getElementById('msg');
+    if (!front) {
+      msg.innerHTML = 'No ID image in this link.<br><small style="word-break:break-all;display:block;padding:0 16px;margin-top:8px">Received: ' +
+        (location.href.length > 200 ? location.href.slice(0, 200) + '…' : location.href).replace(/</g, '&lt;') + '</small>';
+      throw 0;
+    }
+
+    const loader = new THREE.TextureLoader();
+    const load = (u) => new Promise((ok, no) => loader.load(u, ok, undefined, no));
+
+    try {
+      const [ft, bt] = await Promise.all([load(front), back ? load(back) : null]);
+      [ft, bt].forEach((t) => { if (t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; } });
+      msg.remove();
+
+      const ratio = ft.image.width / ft.image.height;
+      const H = 2, W = H * ratio, T = 0.06, R = Math.min(W, H) * 0.06;
+
+      const shape = new THREE.Shape();
+      const x = -W / 2, y = -H / 2;
+      shape.moveTo(x + R, y); shape.lineTo(x + W - R, y); shape.quadraticCurveTo(x + W, y, x + W, y + R);
+      shape.lineTo(x + W, y + H - R); shape.quadraticCurveTo(x + W, y + H, x + W - R, y + H);
+      shape.lineTo(x + R, y + H); shape.quadraticCurveTo(x, y + H, x, y + H - R);
+      shape.lineTo(x, y + R); shape.quadraticCurveTo(x, y, x + R, y);
+
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false });
+      geo.translate(0, 0, -T / 2);
+      const edge = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: .5 });
+      const card = new THREE.Mesh(geo, edge);
+
+      const mk = (tex, flip) => {
+        const g = new THREE.ShapeGeometry(shape);
+        const p = g.attributes.position, uv = g.attributes.uv;
+        for (let i = 0; i < p.count; i++) {
+          const u = (p.getX(i) + W / 2) / W;
+          uv.setXY(i, u, (p.getY(i) + H / 2) / H);
+        }
+        return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+      };
+      const f = mk(ft, false); f.position.z = T / 2 + 0.001;
+      const b = mk(bt || ft, true); b.position.z = -T / 2 - 0.001; b.rotation.y = Math.PI;
+      const group = new THREE.Group(); group.add(card, f, b);
+
+      const scene = new THREE.Scene();
+      scene.add(group, new THREE.AmbientLight(0xffffff, 1.1));
+      const d1 = new THREE.DirectionalLight(0xffffff, 1.4); d1.position.set(2, 3, 4); scene.add(d1);
+      const d2 = new THREE.DirectionalLight(0xffffff, .8); d2.position.set(-2, -1, -4); scene.add(d2);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio * 1.5, 3));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.NoToneMapping;
+      [ft, bt].forEach((t) => { if (t) { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } });
+      document.getElementById('stage').append(renderer.domElement);
+      const cam = new THREE.PerspectiveCamera(40, 1, .1, 50);
+      const fit = () => {
+        const w = innerWidth, hh = innerHeight;
+        renderer.setSize(w, hh); cam.aspect = w / hh;
+        const need = Math.max(H, W / cam.aspect) * 1.15;
+        cam.position.set(0, 0, need / 2 / Math.tan(THREE.MathUtils.degToRad(20)));
+        cam.updateProjectionMatrix();
+      };
+      addEventListener('resize', fit); fit();
+
+      const ctl = new OrbitControls(cam, renderer.domElement);
+      ctl.enableDamping = true; ctl.enablePan = false; ctl.autoRotate = false; ctl.autoRotateSpeed = 2;
+      ctl.minDistance = 1.2; ctl.maxDistance = 12;
+      ctl.addEventListener('start', () => { ctl.autoRotate = false; spin.textContent = 'Auto-rotate: off'; });
+
+      const spin = document.getElementById('spin');
+      spin.onclick = () => { ctl.autoRotate = !ctl.autoRotate; spin.textContent = 'Auto-rotate: ' + (ctl.autoRotate ? 'on' : 'off'); };
+      document.getElementById('flip').onclick = () => { ctl.autoRotate = false; spin.textContent = 'Auto-rotate: off'; group.rotation.y += Math.PI; };
+
+      // Intro: one full spin that eases to a clear front view, so the 3D is obvious on scan
+      const t0 = performance.now(), DUR = 2400;
+      const ease = (t) => 1 - Math.pow(1 - t, 3);
+      let intro = true;
+      ctl.addEventListener('start', () => { intro = false; });
+      renderer.setAnimationLoop(() => {
+        if (intro) {
+          const t = Math.min((performance.now() - t0) / DUR, 1);
+          group.rotation.y = (1 - ease(t)) * Math.PI * 2;
+          if (t >= 1) { intro = false; group.rotation.y = 0; }
+        }
+        ctl.update(); renderer.render(scene, cam);
+      });
+    } catch (e) {
+      msg.textContent = 'Could not load the ID image.';
+    }
+  </script>
+</body>
+
+</html>
