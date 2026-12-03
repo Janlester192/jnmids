@@ -16,8 +16,7 @@
   <img class="logo2" src="../LOGO2.png" alt="Logo"><div id="stage"></div>
   <div id="msg">Loading…</div>
   <div class="hud">
-    Drag to rotate · pinch/scroll to zoom<br><br>
-    <button id="flip">Flip</button><button id="spin">Auto-rotate: off</button>
+    <b>Drag</b> to rotate the ID · <b>pinch / scroll</b> to zoom<br>Tap the <b>Front</b> or <b>Back</b> image to see that side
   </div>
   <script type="module">
     import * as THREE from 'three';
@@ -106,11 +105,8 @@
       const ctl = new OrbitControls(cam, renderer.domElement);
       ctl.enableDamping = true; ctl.enablePan = false; ctl.autoRotate = false; ctl.autoRotateSpeed = 2;
       ctl.minDistance = 1.2; ctl.maxDistance = 12;
-      ctl.addEventListener('start', () => { ctl.autoRotate = false; spin.textContent = 'Auto-rotate: off'; });
+      
 
-      const spin = document.getElementById('spin');
-      spin.onclick = () => { ctl.autoRotate = !ctl.autoRotate; spin.textContent = 'Auto-rotate: ' + (ctl.autoRotate ? 'on' : 'off'); };
-      document.getElementById('flip').onclick = () => { ctl.autoRotate = false; spin.textContent = 'Auto-rotate: off'; group.rotation.y += Math.PI; };
 
       // Left-side panel: flat front/back images (click to show that side in 3D)
       const side = document.createElement('div'); side.id = 'side';
@@ -120,7 +116,7 @@
         const im = new Image(); im.src = src; im.alt = label;
         const cap = document.createElement('figcaption'); cap.textContent = label;
         fig.append(im, cap);
-        fig.onclick = () => { intro = false; ctl.autoRotate = false; spin.textContent = 'Auto-rotate: off'; group.rotation.y = rot; };
+        fig.onclick = () => { intro = false; group.rotation.y = 0; const d = cam.position.length(); cam.position.set(0, 0, rot ? -d : d); ctl.update(); };
         side.append(fig);
       });
       document.body.append(side);
