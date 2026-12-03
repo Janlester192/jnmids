@@ -93,8 +93,12 @@
       const fit = () => {
         const w = innerWidth, hh = innerHeight;
         renderer.setSize(w, hh); cam.aspect = w / hh;
-        const need = Math.max(H, W / cam.aspect) * 1.15;
+        // on phones leave room for the thumbnails (top) and the buttons (bottom)
+        const small = w <= 700, top = small ? 110 : 0, bot = small ? 90 : 0;
+        const avail = Math.max(hh - top - bot, 120);
+        const need = Math.max(H * hh / avail, W / cam.aspect) * 1.1;
         cam.position.set(0, 0, need / 2 / Math.tan(THREE.MathUtils.degToRad(20)));
+        if (small) cam.setViewOffset(w, hh, 0, -(top - bot) / 2, w, hh); else cam.clearViewOffset();
         cam.updateProjectionMatrix();
       };
       addEventListener('resize', fit); fit();
