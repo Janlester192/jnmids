@@ -109,12 +109,18 @@ async function load() {
 /* ---------- OCR auto-fill ---------- */
 function parseIdText(text, side) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const phoneRe = /(\+?\d[\d\s()-]{6,}\d)/;
+  const phoneRe = /(\+?\d[\d\s().-]{6,}\d)/;
   const cleanPhone = (s) => {
-    const m = s && s.match(phoneRe);
+    if (!s) return '';
+    // fix common OCR confusions only when adjacent to digits
+    const norm = s.replace(/(?<=\d)[Oo](?=\d)|[Oo](?=\d{2})/g, '0').replace(/(?<=\d)[Il](?=\d)/g, '1');
+    const m = norm.match(phoneRe);
     if (!m) return '';
     const digits = m[1].replace(/\D/g, '');
-    return digits.length >= 8 && digits.length <= 15 ? m[1].replace(/\s+/g, ' ').trim() : '';
+    if (digits.length < 8 || digits.length > 15) return '';
+    let out = m[1].replace(/\s+/g, ' ').trim();
+    if (/^63\d{9,10}/.test(digits) && !out.startsWith('+')) out = '+' + out;
+    return out;
   };
 
   let phone = '', emergencyName = '', emergencyPhone = '', name = '';
@@ -164,14 +170,53 @@ function parseIdText(text, side) {
   return { name, phone, emergencyName, emergencyPhone };
 }
 
+async function loadImgForOcr(src) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    let objUrl = null;
+    if (src instanceof Blob) { objUrl = URL.createObjectURL(src); im.src = objUrl; }
+    else { im.crossOrigin = 'anonymous'; im.src = src + (src.includes('?') ? '&' : '?') + 'ocr=1'; }
+    im.onload = () => { if (objUrl) URL.revokeObjectURL(objUrl); resolve(im); };
+    im.onerror = (e) => { if (objUrl) URL.revokeObjectURL(objUrl); reject(e); };
+  });
+}
+
+async function recognizeId(src, side) {
+  const im = await loadImgForOcr(src);
+  const scale = Math.max(1, Math.min(3, 1800 / (im.width || 1000)));
+  const w = Math.round(im.width * scale), h = Math.round(im.height * scale);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(im, 0, 0, w, h);
+
+  const r1 = await Tesseract.recognize(c, 'eng');
+  const info1 = parseIdText(r1.data.text || '', side);
+  if (side === 'F' || info1.phone) return info1;
+
+  // Pass 2: isolate bright white text on dark gray background (common on ID backs)
+  const imgData = x.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const v = lum >= 180 ? 0 : 255;
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  x.putImageData(imgData, 0, 0);
+  const r2 = await Tesseract.recognize(c, 'eng');
+  const info2 = parseIdText(r2.data.text || '', side);
+  return {
+    name: info1.name || info2.name,
+    phone: info2.phone || info1.phone,
+  };
+}
+
 let ocrQueue = Promise.resolve();
 function scanSlot(file, side) {
   if (typeof Tesseract === 'undefined') return;
   ocrQueue = ocrQueue.then(async () => {
     try {
       status('Reading ID ' + (side === 'F' ? 'front' : 'back') + ' text\u2026');
-      const res = await Tesseract.recognize(file, 'eng');
-      const info = parseIdText(res.data.text || '', side);
+      const info = await recognizeId(file, side);
       if (info.name && !$('#idName').value.trim()) $('#idName').value = info.name;
       if (info.phone && !$('#idPhone').value.trim()) $('#idPhone').value = info.phone;
       status('');
@@ -325,8 +370,7 @@ function editModal(it) {
         let found = false;
         for (const [src, side] of [[it.front, 'F'], [it.back, 'B']]) {
           if (!src) continue;
-          const res = await Tesseract.recognize(src, 'eng');
-          const info = parseIdText(res.data.text || '', side);
+          const info = await recognizeId(src, side);
           if (info.phone && !it.phone) { it.phone = info.phone; found = true; }
         }
         await save(it);

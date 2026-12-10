@@ -15,10 +15,26 @@ export function checkPassword(got, expected) {
 
 export const validId = (id) => typeof id === 'string' && /^[a-z0-9]{8,32}$/.test(id);
 
-export async function readMeta(id) {
+async function findMetaBlobs(id) {
+  const blobs = [];
+  let cursor;
+  do {
+    const r = await list({ prefix: `meta/${id}/`, cursor, limit: 100 });
+    blobs.push(...r.blobs);
+    cursor = r.hasMore ? r.cursor : undefined;
+  } while (cursor);
   try {
     const h = await head(`meta/${id}.json`);
-    const r = await fetch(`${h.url}?v=${Date.now()}`, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
+    if (h) blobs.push(h);
+  } catch {}
+  return blobs.sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
+}
+
+export async function readMeta(id) {
+  try {
+    const blobs = await findMetaBlobs(id);
+    if (!blobs.length) return null;
+    const r = await fetch(blobs[0].url, { cache: 'no-store' });
     if (!r.ok) return null;
     return await r.json();
   } catch {
@@ -27,30 +43,44 @@ export async function readMeta(id) {
 }
 
 export async function writeMeta(meta) {
-  await put(`meta/${meta.id}.json`, JSON.stringify(meta), {
+  const old = await findMetaBlobs(meta.id);
+  await put(`meta/${meta.id}/${Date.now()}.json`, JSON.stringify(meta), {
     access: 'public',
     contentType: 'application/json',
     addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 60,
   });
+  await removeUrls(old.map((b) => b.url));
+}
+
+export async function deleteMeta(id) {
+  const old = await findMetaBlobs(id);
+  await removeUrls(old.map((b) => b.url));
 }
 
 export async function listMetas() {
-  const out = [];
+  const byId = new Map();
   let cursor;
   do {
     const r = await list({ prefix: 'meta/', cursor, limit: 1000 });
-    const rows = await Promise.all(r.blobs.map(async (b) => {
-      try {
-        const res = await fetch(`${b.url}?v=${Date.now()}`, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
-        return res.ok ? await res.json() : null;
-      } catch { return null; }
-    }));
-    out.push(...rows.filter(Boolean));
+    for (const b of r.blobs) {
+      const m = b.pathname.match(/^meta\/([a-z0-9]{8,32})(?:\/|\.)/);
+      if (!m) continue;
+      const id = m[1];
+      const prev = byId.get(id);
+      if (!prev || new Date(b.uploadedAt) > new Date(prev.uploadedAt)) {
+        byId.set(id, b);
+      }
+    }
     cursor = r.hasMore ? r.cursor : undefined;
   } while (cursor);
-  return out.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+
+  const rows = await Promise.all([...byId.values()].map(async (b) => {
+    try {
+      const res = await fetch(b.url, { cache: 'no-store' });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  }));
+  return rows.filter(Boolean).sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
 
 export async function removeUrls(urls) {
