@@ -174,8 +174,6 @@ function scanSlot(file, side) {
       const info = parseIdText(res.data.text || '', side);
       if (info.name && !$('#idName').value.trim()) $('#idName').value = info.name;
       if (info.phone && !$('#idPhone').value.trim()) $('#idPhone').value = info.phone;
-      if (info.emergencyName && !$('#idEmName').value.trim()) $('#idEmName').value = info.emergencyName;
-      if (info.emergencyPhone && !$('#idEmPhone').value.trim()) $('#idEmPhone').value = info.emergencyPhone;
       status('');
     } catch {
       status('');
@@ -208,14 +206,12 @@ $('#add').onclick = async () => {
   const btn = $('#add'); btn.disabled = true;
   const name = $('#idName').value.trim() || stem(sel.F.name);
   const phone = $('#idPhone').value.trim();
-  const emergencyName = $('#idEmName').value.trim();
-  const emergencyPhone = $('#idEmPhone').value.trim();
   const id = newId();
   try {
     status('Uploading images\u2026');
     const front = await uploadImage(id, sel.F);
     const back = sel.B ? await uploadImage(id, sel.B) : null;
-    const meta = await api('POST', '', { id, name, phone, emergencyName, emergencyPhone, front, back, qr: { fg: '#000000', bg: '#ffffff', transparent: false } });
+    const meta = await api('POST', '', { id, name, phone, front, back, qr: { fg: '#000000', bg: '#ffffff', transparent: false } });
     items.push(meta);
     sel.F = sel.B = null;
     ['F', 'B'].forEach((k) => {
@@ -224,8 +220,6 @@ $('#add').onclick = async () => {
     });
     $('#idName').value = '';
     $('#idPhone').value = '';
-    $('#idEmName').value = '';
-    $('#idEmPhone').value = '';
     status('');
     render();
     refreshStorage();
@@ -266,8 +260,6 @@ async function save(it) {
     id: it.id,
     name: it.name,
     phone: it.phone || '',
-    emergencyName: it.emergencyName || '',
-    emergencyPhone: it.emergencyPhone || '',
     front: it.front,
     back: it.back,
     qr: it.qr,
@@ -312,9 +304,7 @@ function editModal(it) {
       inputs[key] = inp;
       l.append(inp); body.append(l);
     };
-    mkField('Owner phone number', 'phone', 'e.g. +63 917 123 4567');
-    mkField('Emergency contact name', 'emergencyName', 'e.g. Maria Dela Cruz');
-    mkField('Emergency contact phone', 'emergencyPhone', 'e.g. +63 927 123 4567');
+    mkField('Personal phone number', 'phone', 'e.g. +63 917 123 4567');
     const row = document.createElement('div'); row.className = 'editrow';
     [['F', 'Front', it.front], ['B', 'Back', it.back]].forEach(([side, label, src]) => {
       const col = document.createElement('div'); col.className = 'editcol';
@@ -338,14 +328,12 @@ function editModal(it) {
           const res = await Tesseract.recognize(src, 'eng');
           const info = parseIdText(res.data.text || '', side);
           if (info.phone && !it.phone) { it.phone = info.phone; found = true; }
-          if (info.emergencyName && !it.emergencyName) { it.emergencyName = info.emergencyName; found = true; }
-          if (info.emergencyPhone && !it.emergencyPhone) { it.emergencyPhone = info.emergencyPhone; found = true; }
         }
         await save(it);
         render();
         draw();
-        if (!found && !it.phone && !it.emergencyPhone) {
-          status('Could not detect phone numbers automatically — please type them in.', true);
+        if (!found && !it.phone) {
+          status('Could not detect a personal phone number — please type it in.', true);
         }
       } catch (e) {
         status('Scan failed: ' + e.message, true);
@@ -356,8 +344,6 @@ function editModal(it) {
     done.onclick = async () => {
       if (inputs.name.value.trim()) it.name = inputs.name.value.trim();
       it.phone = inputs.phone.value.trim();
-      it.emergencyName = inputs.emergencyName.value.trim();
-      it.emergencyPhone = inputs.emergencyPhone.value.trim();
       done.disabled = true; done.textContent = 'Saving\u2026';
       try { await save(it); render(); close(); }
       catch (e) { status(e.message, true); done.disabled = false; done.textContent = 'Done'; }

@@ -20,8 +20,6 @@ export default async function handler(req, res) {
       front: m.front,
       back: m.back || null,
       phone: m.phone || '',
-      emergencyName: m.emergencyName || '',
-      emergencyPhone: m.emergencyPhone || '',
     });
   }
 
@@ -47,8 +45,6 @@ export default async function handler(req, res) {
         id: mid,
         name: String(b.name || 'ID').slice(0, 120),
         phone: String(b.phone || '').trim().slice(0, 40),
-        emergencyName: String(b.emergencyName || '').trim().slice(0, 120),
-        emergencyPhone: String(b.emergencyPhone || '').trim().slice(0, 40),
         front: b.front,
         back: b.back || null,
         qr: {

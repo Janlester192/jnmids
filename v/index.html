@@ -34,7 +34,7 @@
     const fromB64 = (s) => 'data:image/jpeg;base64,' + s.replace(/-/g, '+').replace(/_/g, '/');
     let front = q.get('f') || (h.get('f') && fromB64(h.get('f')));
     let back = q.get('b') || (h.get('b') && fromB64(h.get('b')));
-    let idData = { name: 'ID', phone: '', emergencyName: '', emergencyPhone: '' };
+    let idData = { name: 'ID', phone: '' };
     const qid = q.get('id');
     if (qid) {
       try {
@@ -42,12 +42,7 @@
         if (r.ok) {
           const d = await r.json();
           front = d.front; back = d.back;
-          idData = {
-            name: d.name || 'ID',
-            phone: d.phone || '',
-            emergencyName: d.emergencyName || '',
-            emergencyPhone: d.emergencyPhone || '',
-          };
+          idData = { name: d.name || 'ID', phone: d.phone || '' };
         }
       } catch (e) { }
     }
@@ -105,7 +100,7 @@
       [ft, bt].forEach((t) => { if (t) { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } });
       document.getElementById('stage').append(renderer.domElement);
       const cam = new THREE.PerspectiveCamera(40, 1, .1, 50);
-      const hasContact = !!(idData.phone || idData.emergencyPhone);
+      const hasContact = !!idData.phone;
       const saveBtn = document.getElementById('saveInfo');
       if (hasContact) saveBtn.hidden = false;
 
@@ -176,37 +171,12 @@
           };
 
           if (idData.phone) {
-            addRow('Owner Phone', idData.name, idData.phone, slug(idData.name) + '.vcf', [
+            addRow('Personal Phone', idData.name, idData.phone, slug(idData.name) + '.vcf', [
               'BEGIN:VCARD', 'VERSION:3.0',
               'FN:' + escV(idData.name),
               'TEL;TYPE=CELL:' + escV(idData.phone),
               'END:VCARD',
             ]);
-          }
-          if (idData.emergencyPhone) {
-            const eName = idData.emergencyName || ('Emergency - ' + idData.name);
-            addRow('Emergency Contact', idData.emergencyName || '', idData.emergencyPhone, slug(idData.name) + '-emergency.vcf', [
-              'BEGIN:VCARD', 'VERSION:3.0',
-              'FN:' + escV(eName),
-              'TEL;TYPE=CELL:' + escV(idData.emergencyPhone),
-              'NOTE:' + escV('Emergency contact for ' + idData.name),
-              'END:VCARD',
-            ]);
-          }
-          if (idData.phone && idData.emergencyPhone) {
-            const both = document.createElement('button');
-            both.className = 'primary';
-            both.style.width = '100%';
-            both.textContent = 'Save both in one contact (.vcf)';
-            both.onclick = () => dlVcf(slug(idData.name) + '-all.vcf', [
-              'BEGIN:VCARD', 'VERSION:3.0',
-              'FN:' + escV(idData.name),
-              'TEL;TYPE=CELL:' + escV(idData.phone),
-              'TEL;TYPE=OTHER:' + escV(idData.emergencyPhone),
-              'NOTE:' + escV('Emergency Contact: ' + (idData.emergencyName ? idData.emergencyName + ' ' : '') + idData.emergencyPhone),
-              'END:VCARD',
-            ]);
-            box.append(both);
           }
 
           ov.append(box); document.body.append(ov);
