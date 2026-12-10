@@ -1,1 +1,11 @@
-{"name":"jnmids","private":true,"type":"module","dependencies":{"@vercel/blob":"^1.0.0"}}
+{
+    "name": "jnmids",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "node dev.mjs"
+    },
+    "dependencies": {
+        "@vercel/blob": "^1.0.0"
+    }
+}

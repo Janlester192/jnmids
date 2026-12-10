@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>ID 3D QR Generator</title>
+<link rel="icon" href="logo2-web.png">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
 <main class="wrap">
@@ -34,6 +36,17 @@
     <div class="row">
       <label>ID name (optional)
         <input id="idName" type="text" placeholder="e.g. Juan Dela Cruz">
+      </label>
+    </div>
+    <div class="row two">
+      <label>Owner phone number (optional)
+        <input id="idPhone" type="tel" placeholder="e.g. +63 917 123 4567">
+      </label>
+      <label>Emergency contact name (optional)
+        <input id="idEmName" type="text" placeholder="e.g. Maria Dela Cruz">
+      </label>
+      <label>Emergency contact phone (optional)
+        <input id="idEmPhone" type="tel" placeholder="e.g. +63 927 123 4567">
       </label>
     </div>
     <div class="row"><button id="add" class="primary" disabled>Generate QR</button></div>

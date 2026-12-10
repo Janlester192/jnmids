@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>3D ID Viewer</title>
+  <link rel="icon" href="../logo2-web.png">
   <link rel="stylesheet" href="../style.css">
   <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
@@ -16,7 +17,12 @@
   <img class="logo2" src="../LOGO2.png" alt="Logo"><div id="stage"></div>
   <div id="msg">Loading…</div>
   <div class="hud">
-    <b>Drag</b> to rotate the ID · <b>pinch / scroll</b> to zoom<br>Tap the <b>Front</b> or <b>Back</b> image to see that side
+    <div class="hud-btns">
+      <button id="saveInfo" class="savebtn" hidden>Save information</button>
+      <a class="hudlink" href="https://jnm-web.vercel.app/" target="_blank" rel="noopener">Visit Website</a>
+      <a class="hudlink alt" href="https://www.facebook.com/jnmsurveyingservices" target="_blank" rel="noopener">Facebook Page</a>
+    </div>
+    <div><b>Drag</b> to rotate the ID · <b>pinch / scroll</b> to zoom<br>Tap the <b>Front</b> or <b>Back</b> image to see that side</div>
   </div>
   <script type="module">
     import * as THREE from 'three';
@@ -28,11 +34,21 @@
     const fromB64 = (s) => 'data:image/jpeg;base64,' + s.replace(/-/g, '+').replace(/_/g, '/');
     let front = q.get('f') || (h.get('f') && fromB64(h.get('f')));
     let back = q.get('b') || (h.get('b') && fromB64(h.get('b')));
+    let idData = { name: 'ID', phone: '', emergencyName: '', emergencyPhone: '' };
     const qid = q.get('id');
     if (qid) {
       try {
         const r = await fetch('/api/ids?id=' + encodeURIComponent(qid));
-        if (r.ok) { const d = await r.json(); front = d.front; back = d.back; }
+        if (r.ok) {
+          const d = await r.json();
+          front = d.front; back = d.back;
+          idData = {
+            name: d.name || 'ID',
+            phone: d.phone || '',
+            emergencyName: d.emergencyName || '',
+            emergencyPhone: d.emergencyPhone || '',
+          };
+        }
       } catch (e) { }
     }
     const msg = document.getElementById('msg');
@@ -89,11 +105,15 @@
       [ft, bt].forEach((t) => { if (t) { t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; } });
       document.getElementById('stage').append(renderer.domElement);
       const cam = new THREE.PerspectiveCamera(40, 1, .1, 50);
+      const hasContact = !!(idData.phone || idData.emergencyPhone);
+      const saveBtn = document.getElementById('saveInfo');
+      if (hasContact) saveBtn.hidden = false;
+
       const fit = () => {
         const w = innerWidth, hh = innerHeight;
         renderer.setSize(w, hh); cam.aspect = w / hh;
-        // on phones leave room for the thumbnails (top) and the buttons (bottom)
-        const small = w <= 700, top = small ? 110 : 0, bot = small ? 90 : 0;
+        // on phones leave room for the thumbnails (top) and the buttons/instructions (bottom)
+        const small = w <= 700, top = small ? 110 : 0, bot = small ? 120 : 55;
         const avail = Math.max(hh - top - bot, 120);
         const need = Math.max(H * hh / avail, W / cam.aspect) * 1.1;
         cam.position.set(0, 0, need / 2 / Math.tan(THREE.MathUtils.degToRad(20)));
@@ -120,6 +140,78 @@
         side.append(fig);
       });
       document.body.append(side);
+
+      if (hasContact) {
+        const escV = (s) => String(s || '').replace(/[\r\n]+/g, ' ').replace(/([,;\\])/g, '\\$1');
+        const dlVcf = (filename, lines) => {
+          const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/vcard;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = filename;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        };
+        const slug = (s) => (s || 'contact').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'contact';
+
+        saveBtn.onclick = () => {
+          const ov = document.createElement('div'); ov.className = 'overlay';
+          const box = document.createElement('div'); box.className = 'modal';
+          const h2 = document.createElement('h2'); h2.textContent = idData.name + ' — Contact Info';
+          const x = document.createElement('button'); x.className = 'x'; x.textContent = '\u00d7';
+          const close = () => ov.remove();
+          x.onclick = close; ov.onmousedown = (e) => { if (e.target === ov) close(); };
+          box.append(x, h2);
+
+          const addRow = (title, sub, phone, vcfName, vcfLines) => {
+            const card = document.createElement('div'); card.className = 'cinfo';
+            const t = document.createElement('b'); t.textContent = title;
+            const s = document.createElement('div'); s.className = 'csub'; s.textContent = sub ? `${sub} · ${phone}` : phone;
+            const acts = document.createElement('div'); acts.className = 'mbtns';
+            const call = document.createElement('a'); call.className = 'cbtn alt2'; call.href = 'tel:' + phone.replace(/[^+\d]/g, ''); call.textContent = 'Call';
+            const sv = document.createElement('button'); sv.textContent = 'Save contact (.vcf)';
+            sv.onclick = () => dlVcf(vcfName, vcfLines);
+            acts.append(call, sv);
+            card.append(t, s, acts);
+            box.append(card);
+          };
+
+          if (idData.phone) {
+            addRow('Owner Phone', idData.name, idData.phone, slug(idData.name) + '.vcf', [
+              'BEGIN:VCARD', 'VERSION:3.0',
+              'FN:' + escV(idData.name),
+              'TEL;TYPE=CELL:' + escV(idData.phone),
+              'END:VCARD',
+            ]);
+          }
+          if (idData.emergencyPhone) {
+            const eName = idData.emergencyName || ('Emergency - ' + idData.name);
+            addRow('Emergency Contact', idData.emergencyName || '', idData.emergencyPhone, slug(idData.name) + '-emergency.vcf', [
+              'BEGIN:VCARD', 'VERSION:3.0',
+              'FN:' + escV(eName),
+              'TEL;TYPE=CELL:' + escV(idData.emergencyPhone),
+              'NOTE:' + escV('Emergency contact for ' + idData.name),
+              'END:VCARD',
+            ]);
+          }
+          if (idData.phone && idData.emergencyPhone) {
+            const both = document.createElement('button');
+            both.className = 'primary';
+            both.style.width = '100%';
+            both.textContent = 'Save both in one contact (.vcf)';
+            both.onclick = () => dlVcf(slug(idData.name) + '-all.vcf', [
+              'BEGIN:VCARD', 'VERSION:3.0',
+              'FN:' + escV(idData.name),
+              'TEL;TYPE=CELL:' + escV(idData.phone),
+              'TEL;TYPE=OTHER:' + escV(idData.emergencyPhone),
+              'NOTE:' + escV('Emergency Contact: ' + (idData.emergencyName ? idData.emergencyName + ' ' : '') + idData.emergencyPhone),
+              'END:VCARD',
+            ]);
+            box.append(both);
+          }
+
+          ov.append(box); document.body.append(ov);
+        };
+      }
       // Intro: one full spin that eases to a clear front view, so the 3D is obvious on scan
       const t0 = performance.now(), DUR = 2400;
       const ease = (t) => 1 - Math.pow(1 - t, 3);

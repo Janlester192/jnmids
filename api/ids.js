@@ -14,7 +14,15 @@ export default async function handler(req, res) {
     if (!validId(id)) return res.status(404).json({ error: 'Not found' });
     const m = await readMeta(id);
     if (!m) return res.status(404).json({ error: 'Not found' });
-    return res.status(200).json({ id: m.id, name: m.name, front: m.front, back: m.back || null });
+    return res.status(200).json({
+      id: m.id,
+      name: m.name,
+      front: m.front,
+      back: m.back || null,
+      phone: m.phone || '',
+      emergencyName: m.emergencyName || '',
+      emergencyPhone: m.emergencyPhone || '',
+    });
   }
 
   // Everything below is admin only.
@@ -37,6 +45,9 @@ export default async function handler(req, res) {
       const meta = {
         id: mid,
         name: String(b.name || 'ID').slice(0, 120),
+        phone: String(b.phone || '').trim().slice(0, 40),
+        emergencyName: String(b.emergencyName || '').trim().slice(0, 120),
+        emergencyPhone: String(b.emergencyPhone || '').trim().slice(0, 40),
         front: b.front,
         back: b.back || null,
         qr: {

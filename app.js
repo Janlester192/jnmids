@@ -91,6 +91,83 @@ async function load() {
   }
 }
 
+/* ---------- OCR auto-fill ---------- */
+function parseIdText(text, side) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const phoneRe = /(\+?\d[\d\s()-]{6,}\d)/;
+  const cleanPhone = (s) => {
+    const m = s && s.match(phoneRe);
+    if (!m) return '';
+    const digits = m[1].replace(/\D/g, '');
+    return digits.length >= 8 && digits.length <= 15 ? m[1].replace(/\s+/g, ' ').trim() : '';
+  };
+
+  let phone = '', emergencyName = '', emergencyPhone = '', name = '';
+
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i];
+    if (/emergency|please contact/i.test(ln)) {
+      for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+        const sub = lines[j];
+        if (/emergency|please contact|in case/i.test(sub)) continue;
+        const p = cleanPhone(sub);
+        if (p) { if (!emergencyPhone) emergencyPhone = p; break; }
+        if (!emergencyName && /[a-z]{2,}/i.test(sub) && !/\d{3,}/.test(sub)) {
+          emergencyName = sub.replace(/^[^a-z]+|[^a-z.]+$/gi, '').trim();
+        }
+      }
+    } else if (/contact\s*(no|num|number)?|mobile|phone|cell/i.test(ln)) {
+      const same = cleanPhone(ln);
+      if (same && same !== emergencyPhone) phone = same;
+      else if (i + 1 < lines.length) {
+        const nxt = cleanPhone(lines[i + 1]);
+        if (nxt && nxt !== emergencyPhone) phone = nxt;
+      }
+    }
+  }
+
+  if (!phone) {
+    for (const ln of lines) {
+      const p = cleanPhone(ln);
+      if (p && p !== emergencyPhone) { phone = p; break; }
+    }
+  }
+
+  if (side === 'F') {
+    const skip = /surveying|services|terra|verde|republic|department|office|id\s*no|address|email|contact|emergency|valid|signature|engineer|surveyor/i;
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (skip.test(ln) || /\d/.test(ln)) continue;
+      const words = ln.replace(/[^a-z.\-\s]/gi, ' ').trim().split(/\s+/).filter(Boolean);
+      if (words.length >= 2 && words.length <= 5 && words.every((w) => w.length >= 1)) {
+        name = ln.replace(/\s+/g, ' ').trim();
+        if (i + 1 < lines.length && /engineer|surveyor|staff|manager|director|id\s*no/i.test(lines[i + 1])) break;
+      }
+    }
+  }
+
+  return { name, phone, emergencyName, emergencyPhone };
+}
+
+let ocrQueue = Promise.resolve();
+function scanSlot(file, side) {
+  if (typeof Tesseract === 'undefined') return;
+  ocrQueue = ocrQueue.then(async () => {
+    try {
+      status('Reading ID ' + (side === 'F' ? 'front' : 'back') + ' text\u2026');
+      const res = await Tesseract.recognize(file, 'eng');
+      const info = parseIdText(res.data.text || '', side);
+      if (info.name && !$('#idName').value.trim()) $('#idName').value = info.name;
+      if (info.phone && !$('#idPhone').value.trim()) $('#idPhone').value = info.phone;
+      if (info.emergencyName && !$('#idEmName').value.trim()) $('#idEmName').value = info.emergencyName;
+      if (info.emergencyPhone && !$('#idEmPhone').value.trim()) $('#idEmPhone').value = info.emergencyPhone;
+      status('');
+    } catch {
+      status('');
+    }
+  });
+}
+
 /* ---------- add form ---------- */
 const sel = { F: null, B: null };
 function setupSlot(k) {
@@ -102,6 +179,7 @@ function setupSlot(k) {
     p.src = URL.createObjectURL(f); p.hidden = false;
     $('#txt' + k).textContent = f.name;
     $('#add').disabled = !sel.F;
+    scanSlot(f, k);
   };
   input.onchange = () => set(input.files[0]);
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
@@ -114,12 +192,15 @@ $('#add').onclick = async () => {
   if (!sel.F) return;
   const btn = $('#add'); btn.disabled = true;
   const name = $('#idName').value.trim() || stem(sel.F.name);
+  const phone = $('#idPhone').value.trim();
+  const emergencyName = $('#idEmName').value.trim();
+  const emergencyPhone = $('#idEmPhone').value.trim();
   const id = newId();
   try {
     status('Uploading images\u2026');
     const front = await uploadImage(id, sel.F);
     const back = sel.B ? await uploadImage(id, sel.B) : null;
-    const meta = await api('POST', '', { id, name, front, back, qr: { fg: '#000000', bg: '#ffffff', transparent: false } });
+    const meta = await api('POST', '', { id, name, phone, emergencyName, emergencyPhone, front, back, qr: { fg: '#000000', bg: '#ffffff', transparent: false } });
     items.push(meta);
     sel.F = sel.B = null;
     ['F', 'B'].forEach((k) => {
@@ -127,6 +208,9 @@ $('#add').onclick = async () => {
       $('#txt' + k).textContent = k === 'F' ? 'Click or drop front image' : 'Click or drop back image';
     });
     $('#idName').value = '';
+    $('#idPhone').value = '';
+    $('#idEmName').value = '';
+    $('#idEmPhone').value = '';
     status('');
     render();
   } catch (e) {
@@ -162,7 +246,16 @@ function qrCanvas(text, o) {
 }
 
 async function save(it) {
-  const meta = await api('POST', '', { id: it.id, name: it.name, front: it.front, back: it.back, qr: it.qr });
+  const meta = await api('POST', '', {
+    id: it.id,
+    name: it.name,
+    phone: it.phone || '',
+    emergencyName: it.emergencyName || '',
+    emergencyPhone: it.emergencyPhone || '',
+    front: it.front,
+    back: it.back,
+    qr: it.qr,
+  });
   Object.assign(it, meta);
 }
 
@@ -193,6 +286,16 @@ function editModal(it) {
     const nm = document.createElement('input'); nm.type = 'text'; nm.value = it.name;
     nm.onchange = async () => { if (nm.value.trim()) { it.name = nm.value.trim(); try { await save(it); } catch (e) { status(e.message, true); } render(); } };
     lab.append(nm); body.append(lab);
+    const mkField = (labelText, key, placeholder) => {
+      const l = document.createElement('label'); l.textContent = labelText;
+      const inp = document.createElement('input'); inp.type = key.includes('Phone') ? 'tel' : 'text';
+      inp.value = it[key] || ''; inp.placeholder = placeholder;
+      inp.onchange = async () => { it[key] = inp.value.trim(); try { await save(it); } catch (e) { status(e.message, true); } render(); };
+      l.append(inp); body.append(l);
+    };
+    mkField('Owner phone number', 'phone', 'e.g. +63 917 123 4567');
+    mkField('Emergency contact name', 'emergencyName', 'e.g. Maria Dela Cruz');
+    mkField('Emergency contact phone', 'emergencyPhone', 'e.g. +63 927 123 4567');
     const row = document.createElement('div'); row.className = 'editrow';
     [['F', 'Front', it.front], ['B', 'Back', it.back]].forEach(([side, label, src]) => {
       const col = document.createElement('div'); col.className = 'editcol';
