@@ -286,11 +286,13 @@ function editModal(it) {
     const nm = document.createElement('input'); nm.type = 'text'; nm.value = it.name;
     nm.onchange = async () => { if (nm.value.trim()) { it.name = nm.value.trim(); try { await save(it); } catch (e) { status(e.message, true); } render(); } };
     lab.append(nm); body.append(lab);
+    const inputs = { name: nm };
     const mkField = (labelText, key, placeholder) => {
       const l = document.createElement('label'); l.textContent = labelText;
       const inp = document.createElement('input'); inp.type = key.includes('Phone') ? 'tel' : 'text';
       inp.value = it[key] || ''; inp.placeholder = placeholder;
-      inp.onchange = async () => { it[key] = inp.value.trim(); try { await save(it); } catch (e) { status(e.message, true); } render(); };
+      inp.oninput = () => { it[key] = inp.value.trim(); };
+      inputs[key] = inp;
       l.append(inp); body.append(l);
     };
     mkField('Owner phone number', 'phone', 'e.g. +63 917 123 4567');
@@ -313,23 +315,36 @@ function editModal(it) {
       if (typeof Tesseract === 'undefined') return;
       scanBtn.disabled = true; scanBtn.textContent = 'Scanning ID\u2026';
       try {
+        let found = false;
         for (const [src, side] of [[it.front, 'F'], [it.back, 'B']]) {
           if (!src) continue;
           const res = await Tesseract.recognize(src, 'eng');
           const info = parseIdText(res.data.text || '', side);
-          if (info.phone && !it.phone) it.phone = info.phone;
-          if (info.emergencyName && !it.emergencyName) it.emergencyName = info.emergencyName;
-          if (info.emergencyPhone && !it.emergencyPhone) it.emergencyPhone = info.emergencyPhone;
+          if (info.phone && !it.phone) { it.phone = info.phone; found = true; }
+          if (info.emergencyName && !it.emergencyName) { it.emergencyName = info.emergencyName; found = true; }
+          if (info.emergencyPhone && !it.emergencyPhone) { it.emergencyPhone = info.emergencyPhone; found = true; }
         }
         await save(it);
         render();
         draw();
+        if (!found && !it.phone && !it.emergencyPhone) {
+          status('Could not detect phone numbers automatically — please type them in.', true);
+        }
       } catch (e) {
         status('Scan failed: ' + e.message, true);
         scanBtn.disabled = false; scanBtn.textContent = 'Scan ID text (auto-fill)';
       }
     };
-    const done = document.createElement('button'); done.className = 'primary'; done.textContent = 'Done'; done.onclick = close;
+    const done = document.createElement('button'); done.className = 'primary'; done.textContent = 'Done';
+    done.onclick = async () => {
+      if (inputs.name.value.trim()) it.name = inputs.name.value.trim();
+      it.phone = inputs.phone.value.trim();
+      it.emergencyName = inputs.emergencyName.value.trim();
+      it.emergencyPhone = inputs.emergencyPhone.value.trim();
+      done.disabled = true; done.textContent = 'Saving\u2026';
+      try { await save(it); render(); close(); }
+      catch (e) { status(e.message, true); done.disabled = false; done.textContent = 'Done'; }
+    };
     mbtns.append(done, scanBtn);
     body.append(mbtns);
   };
@@ -397,7 +412,7 @@ function render() {
     dl.onclick = () => qrModal(it, url);
     const copy = document.createElement('button'); copy.textContent = 'Copy link'; copy.className = 'alt';
     copy.onclick = () => navigator.clipboard.writeText(url).then(() => (copy.textContent = 'Copied!'));
-    const open = document.createElement('a'); open.href = url; open.target = '_blank'; open.textContent = 'Preview 3D'; open.className = 'alt';
+    const open = document.createElement('a'); open.href = `${location.origin}/v/?id=${it.id}`; open.target = '_blank'; open.textContent = 'Preview 3D'; open.className = 'alt';
     const ed = document.createElement('button'); ed.textContent = 'Edit'; ed.className = 'alt';
     ed.onclick = () => editModal(it);
     const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.className = 'alt';

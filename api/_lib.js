@@ -18,7 +18,7 @@ export const validId = (id) => typeof id === 'string' && /^[a-z0-9]{8,32}$/.test
 export async function readMeta(id) {
   try {
     const h = await head(`meta/${id}.json`);
-    const r = await fetch(`${h.url}?v=${Date.now()}`, { cache: 'no-store' });
+    const r = await fetch(`${h.url}?v=${Date.now()}`, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
     if (!r.ok) return null;
     return await r.json();
   } catch {
@@ -32,6 +32,7 @@ export async function writeMeta(meta) {
     contentType: 'application/json',
     addRandomSuffix: false,
     allowOverwrite: true,
+    cacheControlMaxAge: 60,
   });
 }
 
@@ -42,7 +43,7 @@ export async function listMetas() {
     const r = await list({ prefix: 'meta/', cursor, limit: 1000 });
     const rows = await Promise.all(r.blobs.map(async (b) => {
       try {
-        const res = await fetch(`${b.url}?v=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetch(`${b.url}?v=${Date.now()}`, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
         return res.ok ? await res.json() : null;
       } catch { return null; }
     }));
