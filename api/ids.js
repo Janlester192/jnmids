@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { head } from '@vercel/blob';
-import { isAdmin, validId, readMeta, writeMeta, listMetas, removeUrls, del } from './_lib.js';
+import { isAdmin, validId, readMeta, writeMeta, listMetas, removeUrls, getStorageBytes, del } from './_lib.js';
 
 const isBlobUrl = (u) => typeof u === 'string' && /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//i.test(u);
 const cleanColor = (c, d) => (/^#[0-9a-f]{6}$/i.test(c) ? c : d);
@@ -31,6 +31,7 @@ export default async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
+      if (req.query.stats) return res.status(200).json(await getStorageBytes());
       return res.status(200).json(await listMetas());
     }
 

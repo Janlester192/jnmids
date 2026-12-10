@@ -58,4 +58,14 @@ export async function removeUrls(urls) {
   if (list_.length) await del(list_).catch(() => {});
 }
 
+export async function getStorageBytes() {
+  let bytes = 0, count = 0, cursor;
+  do {
+    const r = await list({ cursor, limit: 1000 });
+    for (const b of r.blobs) { bytes += b.size || 0; count++; }
+    cursor = r.hasMore ? r.cursor : undefined;
+  } while (cursor);
+  return { bytes, count };
+}
+
 export { del };

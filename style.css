@@ -82,6 +82,10 @@ canvas.checker{background:repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16
 .cinfo b{display:block;font-size:.92rem;margin-bottom:3px}
 .csub{font-size:.88rem;color:#444;margin-bottom:10px;word-break:break-word}
 .cbtn{display:inline-block;background:#6b6b6b;color:#fff;text-decoration:none;padding:9px 14px;border-radius:8px;font-size:.85rem}
+.storage{margin-top:16px;padding-top:12px;border-top:1px solid #dcdcdc;font-size:.82rem;color:#555}
+.storage-top{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.storage-bar{height:8px;background:#e0e0e0;border-radius:999px;overflow:hidden}
+.storage-fill{height:100%;width:0;background:#111;transition:width .25s ease}
 @media(max-width:700px){
   body.viewer{background-size:50px 50px,50px 50px,10px 10px,10px 10px,100% 100%}
   #stage{height:100dvh;touch-action:none}

@@ -44,6 +44,20 @@ function status(msg, bad) {
   s.className = 'status' + (bad ? ' bad' : '');
 }
 
+const STORAGE_LIMIT_MB = 10240; // 10 GB
+async function refreshStorage() {
+  try {
+    const { bytes, count } = await api('GET', '?stats=1');
+    const usedMB = bytes / (1024 * 1024);
+    const leftMB = Math.max(0, STORAGE_LIMIT_MB - usedMB);
+    const pct = Math.min(100, (usedMB / STORAGE_LIMIT_MB) * 100);
+    $('#storageTxt').textContent = `Blob storage: ${usedMB.toFixed(2)} MB used · ${leftMB.toFixed(2)} MB left of 10 GB (${count} files)`;
+    $('#storagePct').textContent = `${pct.toFixed(2)}%`;
+    $('#storageFill').style.width = `${pct}%`;
+    $('#storage').hidden = false;
+  } catch {}
+}
+
 /* ---------- modal helper ---------- */
 function modal(title, opts = {}) {
   const ov = document.createElement('div'); ov.className = 'overlay';
@@ -82,6 +96,7 @@ async function load() {
       items = await api('GET');
       status('');
       render();
+      refreshStorage();
       return;
     } catch (e) {
       if (e.code === 401) { pw = ''; localStorage.removeItem('adminPw'); await login('Wrong password. Try again.'); continue; }
@@ -213,6 +228,7 @@ $('#add').onclick = async () => {
     $('#idEmPhone').value = '';
     status('');
     render();
+    refreshStorage();
   } catch (e) {
     if (e.code === 401 || /Unauthorized/i.test(e.message)) { pw = ''; localStorage.removeItem('adminPw'); await login('Wrong password. Try again.'); }
     status('Upload failed: ' + e.message, true);
@@ -271,6 +287,7 @@ async function changeImage(it, side, onDone) {
       if (side === 'F') it.front = url; else it.back = url;
       await save(it);
       status('');
+      refreshStorage();
     } catch (e) { status('Upload failed: ' + e.message, true); }
     render(); if (onDone) onDone();
   };
@@ -418,7 +435,7 @@ function render() {
     const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.className = 'alt';
     rm.onclick = async () => {
       if (!confirm('Remove "' + it.name + '"? Its QR link will stop working.')) return;
-      try { await api('DELETE', '?id=' + it.id); items = items.filter((x) => x.id !== it.id); render(); }
+      try { await api('DELETE', '?id=' + it.id); items = items.filter((x) => x.id !== it.id); render(); refreshStorage(); }
       catch (e) { status(e.message, true); }
     };
     btns.append(dl, copy, open, ed, rm);
