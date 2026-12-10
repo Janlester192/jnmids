@@ -307,8 +307,31 @@ function editModal(it) {
       col.append(btn); row.append(col);
     });
     body.append(row);
+    const mbtns = document.createElement('div'); mbtns.className = 'mbtns';
+    const scanBtn = document.createElement('button'); scanBtn.className = 'alt2'; scanBtn.textContent = 'Scan ID text (auto-fill)';
+    scanBtn.onclick = async () => {
+      if (typeof Tesseract === 'undefined') return;
+      scanBtn.disabled = true; scanBtn.textContent = 'Scanning ID\u2026';
+      try {
+        for (const [src, side] of [[it.front, 'F'], [it.back, 'B']]) {
+          if (!src) continue;
+          const res = await Tesseract.recognize(src, 'eng');
+          const info = parseIdText(res.data.text || '', side);
+          if (info.phone && !it.phone) it.phone = info.phone;
+          if (info.emergencyName && !it.emergencyName) it.emergencyName = info.emergencyName;
+          if (info.emergencyPhone && !it.emergencyPhone) it.emergencyPhone = info.emergencyPhone;
+        }
+        await save(it);
+        render();
+        draw();
+      } catch (e) {
+        status('Scan failed: ' + e.message, true);
+        scanBtn.disabled = false; scanBtn.textContent = 'Scan ID text (auto-fill)';
+      }
+    };
     const done = document.createElement('button'); done.className = 'primary'; done.textContent = 'Done'; done.onclick = close;
-    body.append(done);
+    mbtns.append(done, scanBtn);
+    body.append(mbtns);
   };
   draw();
 }
